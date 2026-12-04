@@ -77,8 +77,11 @@ jobs:
           tag=$(printf '%s' "${RAW_TAG:-}" | tr -d '[:space:]')
           [ -n "$tag" ] || { echo "::error::the tag input is empty"; exit 1; }
           case "$tag" in v*) ;; *) tag="v$tag" ;; esac
-          if ! [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z]+)*$ ]]; then
-            echo "::error::tag '$RAW_TAG' is not a release tag; use v0.1.0 or v0.1.0-beta.7 (no spaces)"
+          # apk only understands the labels below after the dash; a tag like
+          # v0.1.0-b7 becomes 0.1.0_b7-r1, which mkpkg rejects as an invalid
+          # version, so reject it here instead of in the packaging lane.
+          if ! [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc|pre)(\.?[0-9]+)*)?$ ]]; then
+            echo "::error::tag '$RAW_TAG' must look like v0.1.0 or v0.1.0-beta.7; apk accepts only alpha, beta, rc and pre as prerelease labels"
             exit 1
           fi
           case "$tag" in *-*) prerelease=true ;; *) prerelease=false ;; esac
