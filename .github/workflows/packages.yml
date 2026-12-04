@@ -284,10 +284,11 @@ jobs:
               test -f /www/luci-static/resources/view/honk/overview.js
               test -f /usr/share/rpcd/acl.d/luci-app-honk.json
               # A package that ships 0644 init scripts looks installed but the
-              # service never starts.
-              test "$(stat -c %a /etc/init.d/honk)" = 755
-              test "$(stat -c %a /usr/bin/honk-core)" = 755
-              test "$(stat -c %a /etc/honk/config.dae)" = 644
+              # service never starts. The image has no `stat`, so read the mode
+              # from `ls` instead.
+              test "$(ls -ld /etc/init.d/honk | cut -c1-10)" = "-rwxr-xr-x"
+              test "$(ls -ld /usr/bin/honk-core | cut -c1-10)" = "-rwxr-xr-x"
+              test "$(ls -ld /etc/honk/config.dae | cut -c1-10)" = "-rw-r--r--"
               /usr/bin/honk-core --version
             '
       - name: Install into OpenWrt 24.10 (opkg)
