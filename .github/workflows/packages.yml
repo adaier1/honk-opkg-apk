@@ -410,10 +410,12 @@ jobs:
           if-no-files-found: error
 
   # One release per run, every file attached on its own: no bundle archive, so a
-  # router can take the .apk straight from the release page.
+  # router can take the .apk straight from the release page. The container image
+  # is not a release asset; it lives in the registry only, so this job does not
+  # wait for the image lane.
   release:
     name: publish release
-    needs: [prepare, openwrt, image]
+    needs: [prepare, openwrt]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -422,7 +424,7 @@ jobs:
       - name: Download the packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "*-x86_64-${{ needs.prepare.outputs.tag }}"
+          pattern: "openwrt-x86_64-${{ needs.prepare.outputs.tag }}"
           merge-multiple: true
           path: dist
       - name: Merge the checksums
@@ -449,7 +451,12 @@ jobs:
           | --- | --- |
           | \`honk-$TAG-openwrt-apk-x86_64.apk\`, \`luci-app-honk-$TAG-openwrt-apk-noarch.apk\` | OpenWrt 25.12+ (apk) |
           | \`honk-$TAG-openwrt-opkg-x86_64.ipk\`, \`luci-app-honk-$TAG-openwrt-opkg-all.ipk\` | OpenWrt 24.10 (opkg) |
-          | \`honk-$TAG-docker-amd64.tar.gz\` | \`docker load < ...\`, image \`honk-core:${TAG#v}\` and \`ghcr.io/${GITHUB_REPOSITORY}:${TAG#v}\` |
+
+          Container image, published to the registry rather than attached here:
+
+          \`\`\`sh
+          docker pull ghcr.io/${GITHUB_REPOSITORY}:${TAG#v}
+          \`\`\`
 
           The \`.apk\` files are signed. Install once per router, then the packages
           install from LuCI without \`--allow-untrusted\`:
