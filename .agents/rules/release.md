@@ -14,9 +14,8 @@ Format invariants worth keeping:
 
 - The OpenWrt `.ipk` is the outer-tar.gz layout `ipk-build` writes (`./debian-binary`, `./data.tar.gz`, `./control.tar.gz`), not Debian's `ar` container, which the libarchive-based opkg rejects as malformed.
 - The `.apk` comes from apk-tools v3 `apk mkpkg`, run natively when the host is root with apk 3 and otherwise inside the digest-pinned `alpine:3.23`; the `/lib/apk/packages` file list and conffile hashes travel inside the payload, as `include/package-ipkg.mk` does.
-- OpenWrt packages are unsigned: `opkg install` needs no signature, `apk` needs `--allow-untrusted`.
-- `.github/ci/build-packages.sh` reads `NFPM_ARCHES` and `NFPM_TARGETS` to narrow its loops; leaving both unset still packages every architecture and format. Its doona walk only covers directories that exist, so lean variants package too.
-- `install/nfpm.yaml` is unchanged: package `honk-core`, unit `honk-core.service`, `config.dae` as `/etc/honk/example.dae`.
+- The `.apk` files are signed when `APK_SIGNING_KEY` is set; `opkg` does not verify single `.ipk` files, so it needs no signature.
+- The deb/rpm/Arch packager was removed with the Ubuntu lane: `.github/ci/build-packages.sh`, `install/nfpm.yaml`, `install/copyright` and the three maintainer scripts are gone. `install/honk-core.service` stays for a manual systemd install.
 - The image built here uses the local binary; the root `Dockerfile` is the consumer-facing one and downloads a published upstream archive.
 
-Version mapping: tag `v0.1.0-beta.4` becomes `0.1.0~beta.4-1` for opkg and deb and `0.1.0_beta4-r1` for apk, so a prerelease sorts below its release in each package manager.
+Version mapping: tag `v0.1.0-beta.4` becomes `0.1.0~beta.4-1` for opkg and `0.1.0_beta4-r1` for apk, so a prerelease sorts below its release in each package manager.
