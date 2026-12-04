@@ -2,12 +2,12 @@
 
 This fork keeps one workflow, `.github/workflows/packages.yml`. The upstream `ci.yml`, `release.yml`, `docker.yml`, `report.yml`, `weekly.yml`, `reload-benchmark.yml` and `template-check.yml` were deleted; `git log -- .github/workflows` still carries them, and the release conventions they encoded do not apply here. Nothing runs on push or pull request: every build is a manual `workflow_dispatch`.
 
-Inputs: `tag` (defaults to `[workspace.package] version` in `Cargo.toml`), `pkgrel` (`N` in `-N` for opkg and deb, `N` in `-rN` for apk), `variant` (`full`, `clash-api`, `native-api`), `publish_image`, `rootfs_test`.
+Inputs: `tag` (required; `prepare` strips whitespace, prepends `v` when missing and rejects anything that is not `vMAJOR.MINOR.PATCH[-suffix]`, because a stray space otherwise breaks apk, docker and the release tag in three unrelated ways), `pkgrel` (`N` in `-N` for opkg, `N` in `-rN` for apk), `variant` (`full`, `clash-api`, `native-api`), `publish_image`, `rootfs_test`.
 
-Jobs: `prepare` resolves the version once, `ebpf` builds the object, `binary` compiles `honk-core` for `x86_64-unknown-linux-musl` with `ci/build-musl.sh` (static, `readelf` zero-`INTERP` gate), and three lanes consume that single artifact:
+Jobs: `prepare` resolves the version once, `ebpf` builds the object, `binary` compiles `honk-core` for `x86_64-unknown-linux-musl` with `ci/build-musl.sh` (static, `readelf` zero-`INTERP` gate), and two lanes consume that single artifact, followed by `release` which attaches every file to a GitHub Release for that tag:
 
 - `openwrt` runs `openwrt/build-packages.sh`, which stages `honk` with the procd init script, `/etc/config/honk`, a starter `config.dae` and `luci-app-honk`, then writes both formats through `openwrt/build-ipk.sh` and `openwrt/build-apk.sh` and checks them with `openwrt/verify-packages.sh`. It installs both into `openwrt/rootfs` 24.10 (`opkg`) and 25.12 (`apk`, `--repositories-file /dev/null` keeps it offline, `--force-broken-world` installs `luci-app-honk` without the absent `luci-base`).
-- `ubuntu` reassembles the release archive layout `.github/ci/build-packages.sh` expects, then runs it with `NFPM_ARCHES=x86_64 NFPM_TARGETS=deb` against `install/nfpm.yaml`, and installs the result in `ubuntu:24.04` with `dpkg`.
+- `release` downloads the two lane artifacts, replaces their per-lane checksum files (`SHA256SUMS-openwrt`, `SHA256SUMS-docker`) with one merged `SHA256SUMS`, and creates or updates the release for the tag: assets are uploaded individually, never as a bundle. Re-running a tag replaces the assets and leaves hand-edited notes alone; a `-suffix` tag publishes as a prerelease. The lane artifacts still exist on the run page, but only as transport between jobs.
 - `image` runs `ci/build-image.sh`, which stages the binary, `install/docker.dae` and the pinned geodata, builds `ci/image.Dockerfile`, runs `--version` inside the image, exports a tarball and pushes `ghcr.io/<owner>/<repo>:<version>` (plus `latest` for a release version) when `publish_image` is set.
 
 Format invariants worth keeping:
