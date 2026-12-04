@@ -143,9 +143,13 @@ if native_apk_ok; then
 	chown -R 0:0 "$stage/root"
 	SOURCE_DATE_EPOCH=$epoch apk mkpkg "${native_args[@]}" \
 		--files "$stage/root" --output "$outdir/$outname"
+	chmod 0644 "$outdir/$outname"
 else
 	command -v docker >/dev/null 2>&1 ||
 		die "neither root with apk-tools >= 3 nor docker is available"
+	# mkpkg writes the output as root, so the mode is set here too: the job on
+	# the other side of the mount runs as an ordinary user and cannot chmod a
+	# root-owned file.
 	docker run --rm --user 0:0 \
 		-e "SOURCE_DATE_EPOCH=$epoch" \
 		-e "OUT_NAME=$outname" \
@@ -154,10 +158,10 @@ else
 		"$APK_IMAGE" \
 		sh -eu -c 'cp -a /stage/root /tmp/root
 			chown -R 0:0 /tmp/root
-			exec apk mkpkg "$@" --files /tmp/root --output "/out/$OUT_NAME"' \
+			apk mkpkg "$@" --files /tmp/root --output "/out/$OUT_NAME"
+			chmod 0644 "/out/$OUT_NAME"' \
 		mkpkg "${container_args[@]}"
 fi
 
 [ -s "$outdir/$outname" ] || die "mkpkg produced no package"
-chmod 0644 "$outdir/$outname"
 echo "built $outdir/$outname ($package $version, $arch)"
