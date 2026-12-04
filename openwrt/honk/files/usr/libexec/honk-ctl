@@ -1,0 +1,85 @@
+#!/bin/sh
+# honk-ctl - status and control helper for luci-app-honk.
+#
+# The LuCI view runs this through rpcd's fs.exec. It accepts no free-form
+# command: every action is one of the fixed verbs below, so a browser session
+# cannot pass anything through to a shell.
+
+PROG=/usr/bin/honk-core
+INIT=/etc/init.d/honk
+CONF=/etc/honk/config.dae
+DATA=/etc/honk/data
+
+json_str() {
+	printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr -d '\000-\037'
+}
+
+instance_field() {
+	jsonfilter -e "$1" 2>/dev/null | head -n 1
+}
+
+status_json() {
+	local list running=false pid=0 ver btf=false
+
+	list=$(ubus call service list '{"name":"honk","verbose":true}' 2>/dev/null) || list=''
+	if [ -n "$list" ] && command -v jsonfilter >/dev/null 2>&1; then
+		[ "$(printf '%s' "$list" | instance_field '@.honk.instances.*.running')" = true ] &&
+			running=true
+		pid=$(printf '%s' "$list" | instance_field '@.honk.instances.*.pid')
+		case $pid in '' | *[!0-9]*) pid=0 ;; esac
+	fi
+
+	ver=$("$PROG" --version 2>/dev/null | awk '{print $2}')
+	[ -n "$ver" ] || ver=unknown
+
+	# honk loads raw BTF at startup; without either file it refuses to start.
+	if [ -r /sys/kernel/btf/vmlinux ] || [ -r /usr/lib/debug/boot/vmlinux ]; then
+		btf=true
+	fi
+
+	printf '{"running":%s,"pid":%s,"version":"%s","btf":%s,"config":"%s","data_dir":"%s","kernel":"%s"}\n' \
+		"$running" "$pid" "$(json_str "$ver")" "$btf" \
+		"$(json_str "$CONF")" "$(json_str "$DATA")" "$(json_str "$(uname -r)")"
+}
+
+print_logs() {
+	local lines=$1
+
+	case $lines in '' | *[!0-9]*) lines=120 ;; esac
+	[ "$lines" -le 2000 ] || lines=2000
+
+	if [ -r "$DATA/honk.log" ]; then
+		tail -n "$lines" "$DATA/honk.log"
+	elif command -v logread >/dev/null 2>&1; then
+		logread -e honk 2>/dev/null | tail -n "$lines"
+	else
+		printf 'no log source on this system\n'
+	fi
+}
+
+case ${1:-status} in
+	status)
+		status_json
+		;;
+	log)
+		print_logs "${2:-120}"
+		;;
+	start | stop | restart | enable | disable)
+		if [ ! -x "$INIT" ]; then
+			printf 'missing %s\n' "$INIT" >&2
+			exit 1
+		fi
+		exec "$INIT" "$1"
+		;;
+	reload)
+		if [ ! -x "$PROG" ]; then
+			printf 'missing %s\n' "$PROG" >&2
+			exit 1
+		fi
+		exec "$PROG" reload
+		;;
+	*)
+		printf 'usage: honk-ctl status|start|stop|restart|reload|log [lines]\n' >&2
+		exit 2
+		;;
+esac

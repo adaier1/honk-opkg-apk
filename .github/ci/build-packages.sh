@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Build .deb, .rpm and Arch packages from the static musl full builds in a dist directory.
 # Usage: build-packages.sh <dist-dir> <tag>, run from the repository root.
+#
+# NFPM_ARCHES and NFPM_TARGETS narrow the loop; the release job leaves both
+# unset so it still ships every arch and every format.
 set -euo pipefail
 
 dist=$(cd -- "${1:?usage: build-packages.sh <dist-dir> <tag>}" && pwd -P)
@@ -15,7 +18,7 @@ details='Reads dae configuration and proxies the traffic of a Linux host or gate
 through eBPF programs attached to its interfaces. This build embeds the doona
 web UI and serves both the Clash API and the native API.'
 
-for arch in x86_64 aarch64; do
+for arch in ${NFPM_ARCHES:-x86_64 aarch64}; do
   name="honk-core-$tag-$arch-unknown-linux-musl-full"
   tar -xzf "$dist/$name.tar.gz" -C "$work"
   cp "$repo"/install/{honk-core.service,copyright,package-after-install.sh,package-before-remove.sh,package-after-remove.sh} "$repo/config.dae" "$work/$name/"
@@ -30,7 +33,7 @@ for arch in x86_64 aarch64; do
     x86_64) export PKG_ARCH=amd64 ;;
     aarch64) export PKG_ARCH=arm64 ;;
   esac
-  for target in deb rpm pkg.tar.zst; do
+  for target in ${NFPM_TARGETS:-deb rpm pkg.tar.zst}; do
     # A prerelease sorts below its release: `~` does that for dpkg and rpm, and
     # pacman, which forbids `-` and `~`, sorts a letter after the last number lower.
     packager=$target PKG_VERSION=${version//-/\~} PKG_DESCRIPTION="$summary"$'\n'"$details"

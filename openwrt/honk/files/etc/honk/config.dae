@@ -1,0 +1,51 @@
+# Starter configuration installed by the honk OpenWrt package.
+#
+# honk needs Linux 6.12+ and raw BTF: either /sys/kernel/btf/vmlinux or the
+# vmlinux-btf package (install it if honk logs "no BTF parsed for object").
+#
+# Edit this file, then reload the service:  /etc/init.d/honk reload
+# A reload only reports that the signal was delivered; the running engine logs
+# "applied" or "rejected" for the candidate configuration.
+
+global {
+    # "auto" follows the lowest-metric IPv4 default route.
+    wan_interface: 'auto'
+    lan_interface: 'br-lan'
+    log_level: info
+    dial_mode: domain++
+    allow_insecure: false
+    auto_config_kernel_parameter: true
+
+    # /var is volatile on OpenWrt, so runtime state belongs under /etc.
+    data_dir: '/etc/honk/data'
+    # Empty writes no log file; procd forwards stdout/stderr to logread.
+    log_file: ''
+
+    tcp_check_url: 'https://www.gstatic.com/generate_204'
+    tcp_check_http_method: HEAD
+    udp_check_dns: 'dns.google.com:53,8.8.8.8,2001:4860:4860::8888'
+    check_interval: 300s
+    bootstrap_resolver: '1.1.1.1:53'
+
+    store_subscribe: true
+    nfqueue_enable: true
+}
+
+# Replace this placeholder with your own nodes. It is never dialled while
+# routing falls back to direct, so the service starts without a working proxy.
+node {
+    example: 'socks5://192.168.1.10:1080'
+}
+
+group {
+    proxy {
+        filter: name('example')
+        policy: fixed(0)
+    }
+}
+
+routing {
+    # Send everything through the proxy once the node above is real:
+    #   fallback: proxy
+    fallback: direct
+}

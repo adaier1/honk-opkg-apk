@@ -1,0 +1,14 @@
+#!/bin/sh
+# First-install setup for the honk package.
+[ -d /etc/honk/data ] || mkdir -p /etc/honk/data
+
+# sysupgrade keeps only listed paths; the configuration and the state db live
+# under /etc/honk.
+grep -qs '^/etc/honk/$' /etc/sysupgrade.conf 2>/dev/null ||
+	echo '/etc/honk/' >> /etc/sysupgrade.conf
+
+# Enable at boot but do not start: honk attaches eBPF and rewrites sysctls, and
+# the starter configuration is not a working proxy yet.
+/etc/init.d/honk enable
+
+exit 0

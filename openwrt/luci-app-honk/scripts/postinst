@@ -1,0 +1,11 @@
+#!/bin/sh
+# Post-install (and post-upgrade) for luci-app-honk.
+#
+# rpcd caches ACLs and LuCI caches its menu tree, so both need a nudge before
+# the new pages appear without a reboot.
+[ -n "${IPKG_INSTROOT}" ] && exit 0
+
+rm -f /tmp/luci-indexcache* 2>/dev/null
+/etc/init.d/rpcd reload 2>/dev/null
+
+exit 0

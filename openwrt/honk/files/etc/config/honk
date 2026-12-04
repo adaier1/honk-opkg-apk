@@ -1,0 +1,8 @@
+# Service settings for honk. The routing configuration itself lives in
+# /etc/honk/config.dae; this file only tells procd what to run.
+
+config honk 'main'
+	option enabled '1'
+	option config_file '/etc/honk/config.dae'
+	# /var is volatile on OpenWrt, so the runtime state belongs under /etc.
+	option data_dir '/etc/honk/data'

@@ -42,7 +42,8 @@ cache.db
 sing-box/
 .sub/
 
-honk/
+# Only the local build directory at the root; openwrt/honk/ is source.
+/honk/
 
 *.dat
 AGENT.*

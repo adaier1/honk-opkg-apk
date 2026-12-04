@@ -1,0 +1,17 @@
+{
+	"luci-app-honk": {
+		"description": "Grant access to the honk service status, logs and configuration",
+		"read": {
+			"file": {
+				"/usr/libexec/honk-ctl": [ "exec" ],
+				"/etc/honk/config.dae": [ "read" ]
+			}
+		},
+		"write": {
+			"file": {
+				"/usr/libexec/honk-ctl": [ "exec" ],
+				"/etc/honk/config.dae": [ "write" ]
+			}
+		}
+	}
+}

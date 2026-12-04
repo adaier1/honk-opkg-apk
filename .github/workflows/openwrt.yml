@@ -1,0 +1,260 @@
+# Manually triggered: build honk-core from source and package it for OpenWrt
+# x86_64 in both spellings, then prove the files install.
+#
+#   .ipk  opkg (OpenWrt 24.10 and earlier)
+#   .apk  apk-tools v3 (OpenWrt 25.12 and later)
+#
+# The packages are unsigned:
+#   opkg install /tmp/honk_*.ipk
+#   apk add --allow-untrusted /tmp/honk_*.apk
+#
+# honk needs Linux 6.12+ and raw BTF, so the .ipk only fits a 24.10 tree that
+# carries a newer kernel; 25.12 is the supported target.
+name: OpenWrt packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version to stamp on the packages (vX.Y.Z). Empty uses the workspace version.
+        required: false
+        default: ""
+      pkgrel:
+        description: Package revision, N in -N (opkg) and N in -rN (apk)
+        required: false
+        default: "1"
+      variant:
+        description: honk-core feature set
+        type: choice
+        options:
+          - full
+          - clash-api
+          - native-api
+        default: full
+      rootfs_test:
+        description: Install the packages into OpenWrt x86-64 rootfs images
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openwrt-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  ebpf:
+    name: build eBPF object
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read eBPF Rust toolchain
+        id: toolchain
+        run: echo "ebpf=$(grep -oP '^channel\s*=\s*\"\K[^\"]+' crates/honk-ebpf/rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - name: Install Rust nightly (for the eBPF object)
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: ${{ steps.toolchain.outputs.ebpf }}
+          components: rust-src, llvm-tools
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ebpf-${{ steps.toolchain.outputs.ebpf }}
+          cache-on-failure: true
+          workspaces: |
+            crates/honk-ebpf -> target
+      - name: Install zstd
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y zstd
+      - name: Install pinned bpf-linker
+        run: |
+          set -euo pipefail
+          source .github/ci/pins.env
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/bpf-linker.tar.zst" \
+            "https://github.com/aya-rs/bpf-linker/releases/download/v$BPF_LINKER_VERSION/bpf-linker-x86_64-unknown-linux-musl.tar.zst"
+          echo "$BPF_LINKER_SHA256  $RUNNER_TEMP/bpf-linker.tar.zst" | sha256sum -c -
+          zstd -dc "$RUNNER_TEMP/bpf-linker.tar.zst" | tar -xf - -C "$CARGO_HOME/bin"
+          bpf-linker --version
+      - name: Build and verify eBPF object
+        working-directory: crates/honk-ebpf
+        env:
+          EBPF_TOOLCHAIN: ${{ steps.toolchain.outputs.ebpf }}
+        run: |
+          set -euo pipefail
+          cargo build --release -Zbuild-std=core --target bpfel-unknown-none
+          readelf -S target/bpfel-unknown-none/release/honk-ebpf | grep -q '\.BTF'
+          # build.rs requires the exact compiler channel without a trailing newline.
+          printf '%s' "$EBPF_TOOLCHAIN" > target/bpfel-unknown-none/release/honk-ebpf.toolchain
+      - name: Upload eBPF object
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: honk-ebpf
+          path: |
+            crates/honk-ebpf/target/bpfel-unknown-none/release/honk-ebpf
+            crates/honk-ebpf/target/bpfel-unknown-none/release/honk-ebpf.toolchain
+          retention-days: 1
+          if-no-files-found: error
+
+  binary:
+    name: build honk-core ${{ inputs.variant }} (x86_64 musl)
+    needs: [ebpf]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # build-musl.sh compares `git describe` with the binary's --version.
+          fetch-depth: 0
+      - name: Read Rust toolchain
+        id: toolchain
+        run: echo "stable=$(grep -oP '^channel\s*=\s*\"\K[^\"]+' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: ${{ steps.toolchain.outputs.stable }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: openwrt-${{ inputs.variant }}
+          cache-on-failure: true
+      - name: Download eBPF object
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: honk-ebpf
+          path: crates/honk-ebpf/target/bpfel-unknown-none/release
+      - name: Verify and stamp eBPF object
+        run: |
+          set -euo pipefail
+          ebpf=crates/honk-ebpf/target/bpfel-unknown-none/release/honk-ebpf
+          expected=$(grep -oP '^channel\s*=\s*"\K[^"]+' crates/honk-ebpf/rust-toolchain.toml)
+          readelf -S "$ebpf" | grep -q '\.BTF'
+          cmp -s "${ebpf}.toolchain" <(printf '%s' "$expected")
+          touch "$ebpf" "${ebpf}.toolchain"
+      - name: Fetch doona for the embedded UI
+        if: inputs.variant == 'full'
+        run: |
+          set -euo pipefail
+          dir=$(ci/fetch-doona.sh)
+          echo "HONK_DOONA_DIR=$dir" >> "$GITHUB_ENV"
+      - name: Resolve feature set
+        run: |
+          set -euo pipefail
+          case "${{ inputs.variant }}" in
+            full) features=clash-api,native-ui ;;
+            clash-api) features=clash-api ;;
+            native-api) features=native-api ;;
+            *) echo "unknown variant: ${{ inputs.variant }}" >&2; exit 1 ;;
+          esac
+          echo "FEATURES=ebpf,rprx,$features,jemalloc" >> "$GITHUB_ENV"
+      # The Alpine builder image keeps the binary static; OpenWrt ships no
+      # shared libraries for it to link against.
+      - name: Build honk-core (static musl)
+        run: ci/build-musl.sh honk-core --no-default-features --features "$FEATURES"
+      - name: Smoke-test the binary
+        run: |
+          set -euo pipefail
+          target/x86_64-unknown-linux-musl/release/honk-core --version
+          if readelf -l target/x86_64-unknown-linux-musl/release/honk-core | grep -q INTERP; then
+            echo "::error::honk-core is dynamically linked"
+            exit 1
+          fi
+      - name: Upload binary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: honk-core-musl
+          path: target/x86_64-unknown-linux-musl/release/honk-core
+          retention-days: 1
+          if-no-files-found: error
+
+  package:
+    name: package ipk + apk
+    needs: [binary]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: honk-core-musl
+          path: bin
+      - name: Resolve version
+        run: |
+          set -euo pipefail
+          tag="${{ inputs.tag }}"
+          if [ -z "$tag" ]; then
+            version=$(awk '/^\[workspace.package\]/{f=1} f && /^version[[:space:]]*=/{gsub(/[",]/, ""); print $3; exit}' Cargo.toml)
+            [ -n "$version" ] || { echo "::error::cannot read the workspace version"; exit 1; }
+            tag="v$version"
+          fi
+          case "$tag" in v*) ;; *) tag="v$tag" ;; esac
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "Packaging $tag (revision ${{ inputs.pkgrel }})"
+      - name: Build packages
+        run: |
+          set -euo pipefail
+          bash openwrt/build-packages.sh \
+            --binary bin/honk-core \
+            --tag "$TAG" \
+            --pkgrel "${{ inputs.pkgrel }}" \
+            --outdir dist
+      - name: Check package structure
+        run: bash openwrt/verify-packages.sh dist
+      # Installing is the only check that proves opkg's libarchive reader and
+      # apk's solver both accept the files and the arch label.
+      - name: Install into OpenWrt 25.12 (apk)
+        if: inputs.rootfs_test == true
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint /bin/sh -v "$PWD/dist:/pkg:ro" \
+            openwrt/rootfs:x86-64-openwrt-25.12 -c '
+              set -e
+              mkdir -p /var/lock /var/run
+              # /dev/null as the repository file keeps the check offline.
+              apk add --repositories-file /dev/null --allow-untrusted /pkg/honk_*.apk
+              # luci-base is not part of the base rootfs, so only the payload matters here.
+              apk add --repositories-file /dev/null --allow-untrusted --force-broken-world \
+                /pkg/luci-app-honk_*.apk
+              test -x /usr/bin/honk-core
+              test -x /etc/init.d/honk
+              test -x /usr/libexec/honk-ctl
+              test -f /etc/honk/config.dae
+              test -L /etc/rc.d/S99honk
+              test -f /www/luci-static/resources/view/honk/overview.js
+              test -f /usr/share/rpcd/acl.d/luci-app-honk.json
+              /usr/bin/honk-core --version
+            '
+      - name: Install into OpenWrt 24.10 (opkg)
+        if: inputs.rootfs_test == true
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint /bin/sh -v "$PWD/dist:/pkg:ro" \
+            openwrt/rootfs:x86-64-openwrt-24.10 -c '
+              set -e
+              mkdir -p /var/lock /var/run
+              opkg install /pkg/honk_*.ipk
+              # luci-base is not part of the base rootfs, so only the payload matters here.
+              opkg install --force-depends /pkg/luci-app-honk_*.ipk
+              test -x /usr/bin/honk-core
+              test -f /etc/honk/config.dae
+              test -f /www/luci-static/resources/view/honk/overview.js
+              test -f /usr/share/luci/menu.d/luci-app-honk.json
+              /usr/bin/honk-core --version
+              opkg remove luci-app-honk honk
+            '
+      - name: List packages
+        run: cat dist/SHA256SUMS
+      - name: Upload packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openwrt-x86_64-${{ env.TAG }}
+          path: |
+            dist/*.ipk
+            dist/*.apk
+            dist/SHA256SUMS
+          if-no-files-found: error

@@ -1,0 +1,18 @@
+#!/bin/sh
+# Pre-removal for the honk package.
+#
+# opkg passes "remove", "upgrade VERSION" or "failed-upgrade VERSION"; apk runs
+# pre-deinstall only when the package goes away, with no argument. An upgrade
+# must keep the service running.
+[ -n "${IPKG_INSTROOT}" ] && exit 0
+
+case ${1:-remove} in
+	upgrade | failed-upgrade) exit 0 ;;
+esac
+
+if [ -x /etc/init.d/honk ]; then
+	/etc/init.d/honk stop 2>/dev/null
+	/etc/init.d/honk disable 2>/dev/null
+fi
+
+exit 0

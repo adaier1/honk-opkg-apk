@@ -1,0 +1,18 @@
+#!/bin/sh
+# Post-install (and post-upgrade) for the honk package.
+#
+# OpenWrt sets IPKG_INSTROOT while building an image offline: there is no
+# running system to configure then.
+[ -n "${IPKG_INSTROOT}" ] && exit 0
+
+if [ -f /etc/uci-defaults/90_honk ]; then
+	sh /etc/uci-defaults/90_honk
+	rm -f /etc/uci-defaults/90_honk
+fi
+
+cat >&2 <<'EOF'
+honk: edit /etc/honk/config.dae, then start the service with
+      /etc/init.d/honk start        (or Services > honk in LuCI)
+EOF
+
+exit 0
