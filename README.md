@@ -2,108 +2,110 @@
 
 # honk
 
-**An experimental transparent-proxy engine for Linux, written in Rust.**
+**OpenWrt packages and a container image for [honk](https://github.com/daeuniverse/honk), an experimental transparent-proxy engine for Linux.**
 
-**[Documentation](https://daeuniverse.org/honk/)** / **[Web UI demo](https://demo.daeuniverse.org/)** / **[Releases](https://github.com/daeuniverse/honk/releases)**
+[Releases](https://github.com/adaier1/honk-opkg-apk/releases) / [Upstream documentation](https://daeuniverse.org/honk/)
 
 English / [简体中文](README.zh.md)
 
-[Capabilities](#capabilities) / [Install](#install) / [Web interface](#web-interface) / [Report problems](#report-problems)
-
 </div>
 
-> **Early alpha, not recommended for production.** Expect breaking changes, incomplete features, and limited real-world validation.
+Two install paths: OpenWrt packages (opkg for 24.10, apk for 25.12 and newer) and Docker Compose. Every path needs Linux 6.12+ with raw BTF; anything older will refuse to start.
 
-honk follows the design of dae's eBPF datapath and configuration syntax, and of sing-box's outbound groups and Clash API. It is an independent implementation, not a port of either project.
+## OpenWrt
 
-## Capabilities
+Each release carries both formats, so pick the one your firmware uses:
 
-- Transparent TCP/UDP for LAN-forwarded and host-originated traffic through TC eBPF, `dae0`/`daens`, and compiled routing.
-- Outbounds include SOCKS5, Shadowsocks/2022, Trojan, AnyTLS, Hysteria2, TUIC, Juicity, VMess, VLESS, `direct`, and `block`. Trojan, VMess, and VLESS support H2 XHTTP (`packet-up`, `stream-up`, `stream-one`). VMess carries UDP when UoT v2 is explicitly enabled on a compatible peer. [Proxy chains](doc/en/reference/nodes.md#proxy-chains) (`front -> land`) carry TCP through two to four supported proxies. For UDP, every hop must qualify for tunneled TCP, including the entry, and the exit must be an eligible Trojan, VMess UoT v2, or native-UDP VLESS node. See [protocol limits](doc/en/reference/nodes.md).
-- Groups: Selector (the default), URLTest, LoadBalance, Fallback, and Score. Score uses business observations and bounded validation; see [group policies](doc/en/reference/groups.md#score-policy). A group [`exit`](doc/en/reference/groups.md#exit) appends a fixed exit to the selected path. Multi-hop UDP follows the same hop requirements as a chain.
-- DNS: UDP, TCP, DoT, DoH, DoQ, and DoH3 upstreams, optionally through a node or group, with routing and caching.
-- Configuration and control: dae syntax, subscriptions, reload, a Clash-compatible REST/WebSocket API, and the `honk-tool` CLI toolbox.
+| Firmware | Package manager | Files |
+| --- | --- | --- |
+| OpenWrt 24.10 | opkg | `honk-<tag>-openwrt-opkg-x86_64.ipk`, `luci-app-honk-<tag>-openwrt-opkg-all.ipk` |
+| OpenWrt 25.12+ | apk | `honk-<tag>-openwrt-apk-x86_64.apk`, `luci-app-honk-<tag>-openwrt-apk-noarch.apk` |
 
-There is no FakeIP engine, full mihomo parity, or Windows/macOS datapath.
+`honk` is the engine, the procd service and `/etc/honk/config.dae`; `luci-app-honk` adds the LuCI page. Install both unless you only want the CLI.
 
-## Install
+### apk (25.12+)
 
-Download an archive for your platform from [Releases](https://github.com/daeuniverse/honk/releases). Releases cover x86_64 and aarch64 Linux; `full` suits most deployments.
+The `.apk` files are signed. Import the public key once on each router, then any of them installs without flags — including from LuCI:
 
-| Build | Native API | Clash API | Embedded doona and doona lite |
-| --- | --- | --- | --- |
-| `full` | Yes | Yes | Yes |
-| `native-api` | Yes | No | No |
-| `clash-api` | No | Yes | No |
+```sh
+wget -O /etc/apk/keys/honk-apk.pem \
+  https://github.com/adaier1/honk-opkg-apk/releases/download/<tag>/honk-apk-public.pem
 
-Every build comes as a static musl binary; `full` also comes linked against glibc (`gnu`). Archives with `stock` in the name use the system allocator instead of jemalloc. Each release's Downloads section lists checksums and provenance.
+apk add ./honk-<tag>-openwrt-apk-x86_64.apk ./luci-app-honk-<tag>-openwrt-apk-noarch.apk
+```
 
-Packages for Debian, Ubuntu, Fedora, openSUSE and Arch Linux are covered in the [installation guide](https://daeuniverse.org/honk/installation/). For OpenWrt, use the [daeuniverse package feed](https://daeuniverse.org/openwrt/).
+Or upload both files in **System → Package Manager**, which skips the key step only if the key is already in place.
 
-For source builds, follow [Build from source](doc/en/how-to-start.md#build-from-source). Release binaries embed eBPF; plain `cargo build --release` does not enable the real datapath.
+### opkg (24.10)
 
-Follow the [startup guide](doc/en/how-to-start.md) for kernel checks, installation, and connectivity verification. Initial deployment changes network hooks, namespaces, and sysctls; keep an out-of-band management path available.
+```sh
+opkg install ./honk-<tag>-openwrt-opkg-x86_64.ipk ./luci-app-honk-<tag>-openwrt-opkg-all.ipk
+```
 
-## Web interface
+### First start
 
-honk works with two kinds of web UI:
+Installation never starts the service, so a misconfiguration cannot cut your own access:
 
-- [doona](https://github.com/Zakkaus/doona) uses the native API, which adds observations, diagnostics and configuration editing. doona lite is a lighter preview edition. Try the [demo](https://demo.daeuniverse.org/) or the [lite demo](https://demo.daeuniverse.org/lite/).
-- Clash dashboards such as [zashboard](https://github.com/Zephyruso/zashboard) use the Clash-compatible API.
+```sh
+/etc/init.d/honk enable
+/etc/init.d/honk start
+```
 
-![doona Activity page with traffic charts and status cards](https://daeuniverse.org/doona/screenshots/en/activity-light.webp)
+Edit `/etc/honk/config.dae` first, or use **Services → honk** in LuCI, which has a status page, a log view and an editor for that file. The shipped file routes everything directly; replace it with your own nodes and routing rules.
 
-![doona lite Nodes page](https://daeuniverse.org/doona/images/lite-nodes-light.webp)
+```sh
+/etc/init.d/honk reload    # after editing the configuration
+/etc/init.d/honk stop      # or: stop before removing the package
+```
 
-For doona, enable `experimental.native_api` and set `ui: 'embedded'` in a `full` build, or `ui: 'embedded-lite'` for doona lite; the [doona quick start](https://daeuniverse.org/doona/quick-start) walks through it. A `native-api` build can serve a separately [installed doona](https://daeuniverse.org/doona/install) from its directory instead. For a Clash dashboard, set `experimental.clash_api`; honk downloads zashboard on first start. The [experimental settings](doc/en/reference/experimental.md) list every field of both.
+## Docker Compose
 
-## Documentation
+The image is `ghcr.io/adaier1/honk-opkg-apk:<tag>`, published to GitHub Container Registry. It carries the static `honk-core`, the pinned geosite/geoip data and `iproute2`/`nftables`.
 
-The [documentation index](doc/README.md) links configuration guides, native and Clash API references, subsystem designs, and operations guides in both languages.
+Save this as `docker-compose.yml` — every value is inline, there is no `.env`:
 
-## Versions and compatibility
+```yaml
+services:
+  honk:
+    image: ghcr.io/adaier1/honk-opkg-apk:0.1.0-beta.7
+    container_name: honk
+    restart: unless-stopped
+    privileged: true
+    network_mode: host
+    pid: host
+    volumes:
+      - /etc/honk:/etc/honk
+      - /var/lib/honk:/var/lib/honk
+      - /sys:/sys
+      - /run/honk-core.lock:/run/honk-core.lock
+```
 
-- Releases follow [SemVer](https://semver.org/) from `v0.1.0`; `-alpha.N`, `-beta.N`, and `-rc.N` tags are prereleases. Before `1.0`, minor releases may change configuration or behaviour; read the release notes before upgrading.
-- Transparent proxying requires root, Linux 6.12+, the required kernel options, and bpffs. See the startup guide linked above.
-- Configuration uses [dae syntax](doc/en/configuration.md). See [NFQUEUE operation](doc/en/design/nfqueue.md) and [VLESS migration](doc/en/reference/nodes.md#migration-from-vless_mode) before changing an existing deployment.
-- The native API uses `/api/v1`; before `1.0` its contract may change in a minor release. `GET /api/v1/version` reports the contract identity.
+`privileged`, `network_mode: host` and the `/sys` mount are required: honk attaches eBPF programs to the host's interfaces, so it cannot live in its own network namespace.
 
-## Development
+Before the first start, create the lock file and the state directory. Compose would otherwise create a *directory* at the lock path and honk would refuse to run:
 
-The workspace contains configuration, shared eBPF types, NFQUEUE, outbound, core, and tooling crates; `crates/honk-ebpf` builds separately. See the [Justfile](Justfile) and [contribution policy](CONTRIBUTING.md).
+```sh
+sudo touch /run/honk-core.lock     # no truncation; recreate it after every reboot
+sudo mkdir -p /var/lib/honk /etc/honk
+docker compose up -d
+docker compose logs -f
+```
 
-Use [mock mode](doc/en/how-to-start.md#unprivileged-development) for unprivileged userspace development. `--mock-ebpf` does not intercept traffic or test the datapath.
+`/run` is a tmpfs, so the lock file is gone after a reboot — create it again before the container starts, for example from a systemd unit or a `tmpfiles.d` entry:
 
-The rolling [Debug prerelease](https://github.com/daeuniverse/honk/releases/tag/debug) provides the latest `debug.*` build from `main` for testing. These use the release profile, not Cargo's debug profile; retention and publication follow the [release rules](.agents/rules/release.md).
+```sh
+echo 'f /run/honk-core.lock 0600 root root -' | sudo tee /etc/tmpfiles.d/honk.conf
+```
 
-## Report problems
+The image ships a direct-only configuration at `/etc/honk/config.dae`. Put your own file at the same path on the host (the mount above already points there) and run `docker compose restart` to apply it. The image ships no editor and no web UI.
 
-Report proxy, routing, and DNS problems in [honk issues](https://github.com/daeuniverse/honk/issues); report web interface problems in [doona issues](https://github.com/Zakkaus/doona/issues).
+## Notes
 
-For vulnerabilities, follow [SECURITY.md](.github/SECURITY.md).
-
-## Acknowledgments
-
-- [dae](https://github.com/daeuniverse/dae) / daed-rs: eBPF transparent proxy lineage
-- [sing-box](https://github.com/SagerNet/sing-box): outbound group and Clash API patterns
-- [daeuniverse/outbound](https://github.com/daeuniverse/outbound): protocol reference
-- [juicity-rs](https://github.com/juicity/juicity-rs) by Markson Pigeonzilla Plus: Juicity protocol reference, wire-format alignment, and live interop testing
-- [aya-rs](https://github.com/aya-rs/aya): Rust eBPF
+- Only one instance per host. Native and container instances contend for the same interface names, BPF pins and `/run/honk-core.lock`.
+- `honk` and `dae` cannot run at the same time; both attach to the same interfaces.
+- Upgrade by installing the newer package over the old one, or by changing the image tag and running `docker compose up -d`.
+- Checksums for every asset are in `SHA256SUMS` on the release page.
 
 ## License
 
 [GPL-3.0-only](LICENSE).
-
-```text
-SPDX-License-Identifier: GPL-3.0-only
-Copyright (c) 2025, glassyiris <honk@catmint.cc> and honk contributors
-```
-
-The development-only [dae parser oracle](tools/dae-parse/README.md) links dae (AGPL-3.0-only). It is never shipped or linked into `honk-core`.
-
-## TODO
-
-- [ ] Evaluate AF_XDP and XDP paths for further performance gains
-- [ ] Add a honk-specific REST API beyond Clash compatibility
-- [ ] Add inbound support
-- [ ] Explore macOS and Windows support; the datapath is Linux eBPF, so these platforms need another way to capture traffic

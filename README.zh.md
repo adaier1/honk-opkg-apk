@@ -2,108 +2,110 @@
 
 # honk
 
-**用 Rust 编写的实验性 Linux 透明代理引擎。**
+**面向 [honk](https://github.com/daeuniverse/honk) 的 OpenWrt 软件包与容器镜像**——honk 是一个实验性的 Linux 透明代理引擎。
 
-**[文档](https://daeuniverse.org/zh-CN/honk/)** / **[网页界面示范](https://demo.daeuniverse.org/)** / **[下载](https://github.com/daeuniverse/honk/releases)**
+[Releases](https://github.com/adaier1/honk-opkg-apk/releases) / [上游文档](https://daeuniverse.org/honk/)
 
 [English](README.md) / 简体中文
 
-[功能概览](#功能概览) / [安装](#安装) / [网页界面](#网页界面) / [报告问题](#报告问题)
-
 </div>
 
-> **早期 alpha，不建议用于生产。** 可能发生破坏性变更，部分功能尚未完成，真实环境验证仍然有限。
+两种安装方式：OpenWrt 软件包（24.10 用 opkg，25.12 及以后用 apk）和 Docker Compose。都要求 Linux 6.12+ 且内核带 BTF，更老的内核会直接拒绝启动。
 
-honk 的 eBPF 数据面和配置语法参考 dae 的设计，出站组与 Clash API 参考 sing-box 的设计。它是独立实现，并非任一项目的移植。
+## OpenWrt
 
-## 功能概览
+每个 Release 同时提供两种格式，按你的固件选：
 
-- 透明 TCP/UDP：通过 TC eBPF、`dae0`/`daens` 和编译路由处理 LAN 转发及本机发起的流量。
-- 出站：SOCKS5、Shadowsocks/2022、Trojan、AnyTLS、Hysteria2、TUIC、Juicity、VMess、VLESS、`direct` 和 `block`。Trojan/VMess/VLESS 支持 H2 XHTTP（`packet-up`、`stream-up`、`stream-one`），对端支持 UoT v2 时，可显式开启 VMess 的 UDP 转发。[链式节点](doc/zh/reference/nodes.md#链式节点)（`front -> land`）让 TCP 依次经过两到四个符合各跳限制的代理节点。用于 UDP 时，每跳（包括入口）都必须支持隧道 TCP，出口必须是合格的 Trojan、VMess UoT v2 或原生 UDP VLESS 节点。详见[协议限制](doc/zh/reference/nodes.md)。
-- 组策略：Selector（默认）、URLTest、LoadBalance、Fallback 和 Score。Score 使用业务观测与有界验证，详见[组策略参考](doc/zh/reference/groups.md#score-策略)。组的 [`exit`](doc/zh/reference/groups.md#出口) 把固定出口附加到选中的路径。多跳 UDP 的各跳要求与链式节点相同。
-- DNS：支持 UDP、TCP、DoT、DoH、DoQ、DoH3 上游，可经节点或组出站，并提供路由和缓存。
-- 配置与控制：dae 语法、订阅、重载、Clash 兼容 REST/WebSocket API，以及 `honk-tool` CLI 工具箱。
+| 固件 | 包管理器 | 文件 |
+| --- | --- | --- |
+| OpenWrt 24.10 | opkg | `honk-<tag>-openwrt-opkg-x86_64.ipk`、`luci-app-honk-<tag>-openwrt-opkg-all.ipk` |
+| OpenWrt 25.12+ | apk | `honk-<tag>-openwrt-apk-x86_64.apk`、`luci-app-honk-<tag>-openwrt-apk-noarch.apk` |
 
-不提供 FakeIP 引擎、完整 mihomo 兼容性或 Windows/macOS 数据面。
+`honk` 是引擎本体、procd 服务与 `/etc/honk/config.dae`；`luci-app-honk` 是 LuCI 页面。除非只要你命令行用，两个都装。
 
-## 安装
+### apk（25.12+）
 
-从 [Releases](https://github.com/daeuniverse/honk/releases) 下载适合目标平台的归档。发布物支持 x86_64 与 aarch64 Linux，一般用途建议选择 `full`。
+apk 包已签名。每台路由器导入一次公钥，之后这些包无需任何参数即可安装——LuCI 里也一样：
 
-| 构建 | 原生 API | Clash API | 内嵌 doona 与 doona lite |
-| --- | --- | --- | --- |
-| `full` | 是 | 是 | 是 |
-| `native-api` | 是 | 否 | 否 |
-| `clash-api` | 否 | 是 | 否 |
+```sh
+wget -O /etc/apk/keys/honk-apk.pem \
+  https://github.com/adaier1/honk-opkg-apk/releases/download/<tag>/honk-apk-public.pem
 
-各构建均提供静态链接的 musl 版本，`full` 另提供链接 glibc 的 `gnu` 版本。名称含 `stock` 的归档使用系统分配器而非 jemalloc。每个版本的 Downloads 一节列出校验和及构建来源证明。
+apk add ./honk-<tag>-openwrt-apk-x86_64.apk ./luci-app-honk-<tag>-openwrt-apk-noarch.apk
+```
 
-Debian、Ubuntu、Fedora、openSUSE 和 Arch Linux 的软件包安装见[安装指南](https://daeuniverse.org/zh-CN/honk/installation/)。OpenWrt 用户可使用 [daeuniverse 软件源](https://daeuniverse.org/zh-CN/openwrt/)。
+也可以在 **系统 → 软件包** 里直接上传这两个文件安装（公钥仍需先放好）。
 
-自行编译请按[从源码构建](doc/zh/how-to-start.md#从源码构建)准备。发布二进制内嵌 eBPF；仅执行 `cargo build --release` 不会启用真实数据面。
+### opkg（24.10）
 
-按[启动指南](doc/zh/how-to-start.md)检查内核、安装程序并验证连通性。首次部署会修改网络 hook、命名空间和 sysctl，须保留带外管理通道。
+```sh
+opkg install ./honk-<tag>-openwrt-opkg-x86_64.ipk ./luci-app-honk-<tag>-openwrt-opkg-all.ipk
+```
 
-## 网页界面
+### 首次启动
 
-honk 可配合以下两类网页界面使用：
+安装不会自动启动服务，避免配置有问题时把自己网络切断：
 
-- [doona](https://github.com/Zakkaus/doona)：基于原生 API，提供运行观测、诊断与配置编辑功能。doona lite 为其轻量预览版。在线演示见[标准版](https://demo.daeuniverse.org/)与 [lite 版](https://demo.daeuniverse.org/lite/)。
-- Clash 面板：基于 Clash 兼容 API，例如 [zashboard](https://github.com/Zephyruso/zashboard)。
+```sh
+/etc/init.d/honk enable
+/etc/init.d/honk start
+```
 
-![doona 活动页的流量图表与状态卡片](https://daeuniverse.org/doona/screenshots/zh-CN/activity-light.webp)
+启动前先改 `/etc/honk/config.dae`，或者用 LuCI 的 **服务 → honk**，那里有状态页、日志和这个文件的编辑器。包内附带的配置是"全部直连"，请换成你自己的节点和分流规则。
 
-![doona lite 节点页](https://daeuniverse.org/doona/images/lite-nodes-light.webp)
+```sh
+/etc/init.d/honk reload    # 改完配置后
+/etc/init.d/honk stop      # 卸载包之前也要先停
+```
 
-使用 `full` 构建时，在 `experimental.native_api` 中将 `ui` 设为 `'embedded'` 即可启用 doona，设为 `'embedded-lite'` 则启用 doona lite。`native-api` 构建可将 `ui` 设为另行[安装的 doona](https://daeuniverse.org/zh-CN/doona/install) 所在目录。配置步骤见 [doona 快速入门](https://daeuniverse.org/zh-CN/doona/quick-start)。启用 Clash 面板需配置 `experimental.clash_api`，honk 首次启动时自动下载 zashboard。各设置项的说明见 [experimental 设置](doc/zh/reference/experimental.md)。
+## Docker Compose
 
-## 文档
+镜像为 `ghcr.io/adaier1/honk-opkg-apk:<tag>`，发布在 GitHub Container Registry。内含静态 `honk-core`、固定版本的 geosite/geoip 以及 `iproute2`/`nftables`。
 
-[文档索引](doc/README.md)汇总中英文配置指南、原生与 Clash API 参考、子系统设计及运维指南。
+把下面内容存成 `docker-compose.yml`，所有值都写在文件里，**不需要 `.env`**：
 
-## 版本与兼容性
+```yaml
+services:
+  honk:
+    image: ghcr.io/adaier1/honk-opkg-apk:0.1.0-beta.7
+    container_name: honk
+    restart: unless-stopped
+    privileged: true
+    network_mode: host
+    pid: host
+    volumes:
+      - /etc/honk:/etc/honk
+      - /var/lib/honk:/var/lib/honk
+      - /sys:/sys
+      - /run/honk-core.lock:/run/honk-core.lock
+```
 
-- 自 `v0.1.0` 起，发布遵循 [SemVer](https://semver.org/lang/zh-CN/)；带 `-alpha.N`、`-beta.N` 或 `-rc.N` 后缀的标签为预发布。`1.0` 之前，次版本可能改变配置或行为，升级前应阅读发布说明。
-- 透明代理需要 root 权限、Linux 6.12+、所需内核选项和 bpffs。详见上方链接的启动指南。
-- 配置使用 [dae 语法](doc/zh/configuration.md)。修改已有部署前，请查阅 [NFQUEUE 运行说明](doc/zh/design/nfqueue.md)和 [VLESS 迁移指南](doc/zh/reference/nodes.md#从-vless_mode-迁移)。
-- 原生 API 使用 `/api/v1`，其契约在 `1.0` 之前可能随次版本变化。`GET /api/v1/version` 返回契约标识。
+`privileged`、`network_mode: host` 和挂载 `/sys` 是硬性要求：honk 要把 eBPF 程序挂到宿主网卡上，不能待在自己的网络命名空间里。
 
-## 开发
+首次启动前先建好锁文件和状态目录。否则 Compose 会在锁文件路径上建一个**目录**，honk 会拒绝启动：
 
-工作区包含配置、共享 eBPF 类型、NFQUEUE、出站、核心和工具 crate；`crates/honk-ebpf` 单独构建。详见 [Justfile](Justfile) 与[贡献政策](CONTRIBUTING.md)。
+```sh
+sudo touch /run/honk-core.lock     # 不要截断；每次重启后都要重新创建
+sudo mkdir -p /var/lib/honk /etc/honk
+docker compose up -d
+docker compose logs -f
+```
 
-无 root 的用户态开发可使用 [mock 模式](doc/zh/how-to-start.md#无-root-开发)。`--mock-ebpf` 不会拦截流量，不能代替数据面测试。
+`/run` 是 tmpfs，重启后锁文件就没了。用 systemd 或 `tmpfiles.d` 在容器启动前补上：
 
-滚动的 [Debug 预发布](https://github.com/daeuniverse/honk/releases/tag/debug)提供来自 `main` 的最新 `debug.*` 测试构建。它们使用 release profile，并非 Cargo debug profile；保留期限与发布流程见[发布规则](.agents/rules/release.md)。
+```sh
+echo 'f /run/honk-core.lock 0600 root root -' | sudo tee /etc/tmpfiles.d/honk.conf
+```
 
-## 报告问题
+镜像里 `/etc/honk/config.dae` 是一份"全部直连"的默认配置。把你自己那份放到宿主机的同一路径（上面的挂载已经指过去了），再 `docker compose restart` 生效。镜像不带编辑器，也不带 Web UI。
 
-代理、路由和 DNS 问题请提交至 [honk issues](https://github.com/daeuniverse/honk/issues)；网页界面问题请提交至 [doona issues](https://github.com/Zakkaus/doona/issues)。
+## 说明
 
-安全漏洞请按 [SECURITY.md](.github/SECURITY.md) 报告。
-
-## 致谢
-
-- [dae](https://github.com/daeuniverse/dae) / daed-rs：eBPF 透明代理谱系
-- [sing-box](https://github.com/SagerNet/sing-box)：出站组与 Clash API 模式
-- [daeuniverse/outbound](https://github.com/daeuniverse/outbound)：协议参考
-- [juicity-rs](https://github.com/juicity/juicity-rs)（Markson Pigeonzilla Plus）：Juicity 协议参考、wire 格式对齐及真实互通测试
-- [aya-rs](https://github.com/aya-rs/aya)：Rust eBPF
+- 一台机器只能跑一个实例。宿主机安装和容器安装会争抢同一批网卡名、BPF pin 和 `/run/honk-core.lock`。
+- `honk` 不能和 `dae` 同时运行，两者挂接到同一批网卡。
+- 升级方法：装新包覆盖旧包，或改镜像 tag 后 `docker compose up -d`。
+- 每个资产的校验值都在 Release 页的 `SHA256SUMS` 里。
 
 ## 许可证
 
 [GPL-3.0-only](LICENSE)。
-
-```text
-SPDX-License-Identifier: GPL-3.0-only
-Copyright (c) 2025, glassyiris <honk@catmint.cc> and honk contributors
-```
-
-仅用于开发的 [dae 解析器 oracle](tools/dae-parse/README.md)链接了 dae（AGPL-3.0-only）。它不随发布物分发，也不链接进 `honk-core`。
-
-## TODO
-
-- [ ] 评估 AF_XDP 与 XDP 路径以进一步提升性能
-- [ ] 在 Clash 兼容 API 之外添加 honk 专用 REST API
-- [ ] 添加入站支持
-- [ ] 探索 macOS 与 Windows 支持；数据面基于 Linux eBPF，这两个平台需要另一种接管流量的方式
