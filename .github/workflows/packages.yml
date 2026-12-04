@@ -20,8 +20,8 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Version to stamp on the packages (vX.Y.Z). Empty uses the workspace version.
-        required: false
+        description: Release tag to build and publish, such as v0.1.0-beta.7
+        required: true
         default: ""
       pkgrel:
         description: Package revision, N in -N (opkg/deb) and N in -rN (apk)
@@ -250,7 +250,11 @@ jobs:
             --outdir dist \
             "${sign[@]}"
       - name: Check package structure
-        run: bash openwrt/verify-packages.sh dist
+        run: |
+          set -euo pipefail
+          bash openwrt/verify-packages.sh dist
+          # Distinct name per lane; the release job writes one merged SHA256SUMS.
+          mv dist/SHA256SUMS dist/SHA256SUMS-openwrt
       # Installing is the only check that proves opkg's libarchive reader and
       # apk's solver both accept the files and the arch label. When the package
       # is signed this runs without --allow-untrusted, which is exactly what
@@ -322,7 +326,7 @@ jobs:
               echo
               echo '```sh'
               echo 'cp honk-apk-public.pem /etc/apk/keys/honk-apk.pem'
-              echo 'apk add /tmp/honk_*.apk /tmp/luci-app-honk_*.apk   # or upload in LuCI'
+              echo 'apk add ./honk-*.apk ./luci-app-honk-*.apk   # or upload in LuCI'
               echo '```'
               echo
               echo "The key file name does not matter; apk tries every key in /etc/apk/keys."
@@ -338,7 +342,7 @@ jobs:
             dist/*.ipk
             dist/*.apk
             dist/honk-apk-public.pem
-            dist/SHA256SUMS
+            dist/SHA256SUMS-openwrt
           if-no-files-found: error
 
   ubuntu:
@@ -423,15 +427,15 @@ jobs:
       - name: Write checksums
         run: |
           set -euo pipefail
-          (cd dist && sha256sum -- *.deb > SHA256SUMS)
-          cat dist/SHA256SUMS
+          (cd dist && sha256sum -- *.deb > SHA256SUMS-ubuntu)
+          cat dist/SHA256SUMS-ubuntu
       - name: Upload package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ubuntu-x86_64-${{ needs.prepare.outputs.tag }}
           path: |
             dist/*.deb
-            dist/SHA256SUMS
+            dist/SHA256SUMS-ubuntu
           if-no-files-found: error
 
   image:
@@ -479,13 +483,82 @@ jobs:
       - name: Write checksums
         run: |
           set -euo pipefail
-          (cd dist && sha256sum -- *.tar.gz > SHA256SUMS)
-          cat dist/SHA256SUMS
+          (cd dist && sha256sum -- *.tar.gz > SHA256SUMS-docker)
+          cat dist/SHA256SUMS-docker
       - name: Upload image archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image-x86_64-${{ needs.prepare.outputs.tag }}
           path: |
             dist/*.tar.gz
-            dist/SHA256SUMS
+            dist/SHA256SUMS-docker
           if-no-files-found: error
+
+  # One release per run, every file attached on its own: no bundle archive, so a
+  # router can take the .apk straight from the release page.
+  release:
+    name: publish release
+    needs: [prepare, openwrt, ubuntu, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "*-x86_64-${{ needs.prepare.outputs.tag }}"
+          merge-multiple: true
+          path: dist
+      - name: Merge the checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          rm -f SHA256SUMS-*
+          ls -l
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          notes=$(cat <<NOTES
+          Built from $COMMIT by the Packages workflow.
+
+          | file | installs on |
+          | --- | --- |
+          | \`honk-$TAG-openwrt-apk-x86_64.apk\`, \`luci-app-honk-$TAG-openwrt-apk-noarch.apk\` | OpenWrt 25.12+ (apk) |
+          | \`honk-$TAG-openwrt-opkg-x86_64.ipk\`, \`luci-app-honk-$TAG-openwrt-opkg-all.ipk\` | OpenWrt 24.10 (opkg) |
+          | \`honk-$TAG-ubuntu-amd64.deb\` | Ubuntu 24.04 (package \`honk-core\`) |
+          | \`honk-$TAG-docker-amd64.tar.gz\` | \`docker load < ...\`, image \`honk-core:${TAG#v}\` and \`ghcr.io/${GITHUB_REPOSITORY}:${TAG#v}\` |
+
+          The \`.apk\` files are signed. Install once per router, then the packages
+          install from LuCI without \`--allow-untrusted\`:
+
+          \`\`\`sh
+          cp honk-apk-public.pem /etc/apk/keys/honk-apk.pem
+          \`\`\`
+
+          \`\`\`sh
+          apk add ./honk-$TAG-openwrt-apk-x86_64.apk ./luci-app-honk-$TAG-openwrt-apk-noarch.apk
+          opkg install ./honk-$TAG-openwrt-opkg-x86_64.ipk ./luci-app-honk-$TAG-openwrt-opkg-all.ipk
+          dpkg -i ./honk-$TAG-ubuntu-amd64.deb
+          \`\`\`
+
+          honk needs Linux 6.12+ and raw BTF on either router release.
+          NOTES
+          )
+          # Re-running the same tag replaces the assets and leaves the notes alone.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            create=(--title "$TAG" --notes "$notes" --target "$COMMIT")
+            [ "$PRERELEASE" != true ] || create+=(--prerelease)
+            gh release create "$TAG" dist/* "${create[@]}"
+          fi
+          gh release view "$TAG" --json assets --jq '.assets[].name'
