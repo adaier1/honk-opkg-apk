@@ -1,7 +1,8 @@
 Added
 
-- OpenWrt packages: a manual workflow builds `honk` and `luci-app-honk` for
-  x86_64 in both opkg (`.ipk`) and apk-tools v3 (`.apk`) form, and installs them
-  into OpenWrt 24.10 and 25.12 rootfs images as proof.
-- Ubuntu package: a manual workflow builds the static musl `honk-core` and its
-  `.deb`, then installs it in an Ubuntu 24.04 container.
+- One manual `Packages` workflow builds `honk-core` once and packages it three
+  ways: OpenWrt `.ipk` and `.apk` for x86_64 with a `luci-app-honk` companion,
+  an Ubuntu `.deb`, and a container image pushed to GitHub Container Registry.
+  Each lane installs its own artifact before the run succeeds. The upstream
+  `ci`, `release`, `docker`, `report`, `weekly`, `reload-benchmark` and
+  `template-check` workflows are removed, so this fork packages on demand only.

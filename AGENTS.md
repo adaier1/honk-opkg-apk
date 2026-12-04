@@ -50,7 +50,7 @@ Maintaining this guide: a rule that binds every change goes in this file; a subs
 ├── example.dae               # Annotated example (Chinese comments)
 ├── doc/                      # en/ + zh/ doc trees: guide, design/, reference/, operations/; migration/{en,zh}/<tag>.md
 ├── ci/                       # musl-builder.Dockerfile + build-musl.sh (alpine:3.24 static musl builds), fetch-doona.sh, CI gates and smoke scripts
-├── .github/workflows/        # release.yml: tag-triggered test + native x86_64/aarch64 builds + GitHub Release
+├── .github/workflows/        # packages.yml: the fork's only workflow (manual; ipk + apk + deb + image)
 └── crates/
     ├── honk-config           # Config schema + dae-syntax parser + share links (workspace member)
     ├── honk-ebpf-common      # no_std shared eBPF/userspace types (workspace member)

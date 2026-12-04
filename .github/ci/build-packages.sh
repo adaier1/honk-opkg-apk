@@ -24,10 +24,19 @@ for arch in ${NFPM_ARCHES:-x86_64 aarch64}; do
   cp "$repo"/install/{honk-core.service,copyright,package-after-install.sh,package-before-remove.sh,package-after-remove.sh} "$repo/config.dae" "$work/$name/"
   config="$work/$name/nfpm.yaml"
   cp "$repo/install/nfpm.yaml" "$config"
-  # rpm marks documentation per file, so list the notices one by one.
-  (cd "$work/$name" && find doona doona-lite -type f | sort) | while read -r file; do
-    printf '  - src: ./%s\n    dst: /usr/share/doc/honk-core/%s\n    type: doc\n' "$file" "$file" >> "$config"
+  # rpm marks documentation per file, so list the notices one by one. The lean
+  # variants embed no UI and carry neither directory, so only walk the ones that
+  # exist; `find` reports a missing path as an error, which pipefail would turn
+  # into a silent failure of the whole script.
+  ui_dirs=()
+  for dir in doona doona-lite; do
+    [ -d "$work/$name/$dir" ] && ui_dirs+=("$dir")
   done
+  if ((${#ui_dirs[@]})); then
+    (cd "$work/$name" && find "${ui_dirs[@]}" -type f | LC_ALL=C sort) | while read -r file; do
+      printf '  - src: ./%s\n    dst: /usr/share/doc/honk-core/%s\n    type: doc\n' "$file" "$file" >> "$config"
+    done
+  fi
   # nfpm translates the architecture into each packager's own spelling.
   case $arch in
     x86_64) export PKG_ARCH=amd64 ;;
