@@ -93,20 +93,20 @@ starter configuration. It needs Linux 6.12+ and raw BTF."
 luci_desc="LuCI support for honk: service status, start, stop, restart and \
 reload, the last log lines, and an editor for /etc/honk/config.dae."
 
-"$here/build-ipk.sh" \
+bash "$here/build-ipk.sh" \
 	--root "$honk_root" --package honk --version "$ipk_version" --arch "$arch" \
 	--depends libc --section net --description "$honk_desc" \
 	--conf /etc/config/honk --conf /etc/honk/config.dae \
 	--postinst "$here/honk/scripts/postinst" --prerm "$here/honk/scripts/prerm" \
 	--output "$outdir/honk_${ipk_version}_${arch}.ipk"
 
-"$here/build-ipk.sh" \
+bash "$here/build-ipk.sh" \
 	--root "$luci_root" --package luci-app-honk --version "$ipk_version" --arch all \
 	--depends luci-base,honk --section luci --description "$luci_desc" \
 	--postinst "$here/luci-app-honk/scripts/postinst" \
 	--output "$outdir/luci-app-honk_${ipk_version}_all.ipk"
 
-"$here/build-apk.sh" \
+bash "$here/build-apk.sh" \
 	--root "$honk_root" --package honk --version "$apk_version" --arch "$arch" \
 	--depends libc --origin honk --description "$honk_desc" \
 	--conf /etc/config/honk --conf /etc/honk/config.dae \
@@ -115,7 +115,7 @@ reload, the last log lines, and an editor for /etc/honk/config.dae."
 	--pre-deinstall "$here/honk/scripts/prerm" \
 	--output "$outdir/honk_${apk_version}_${arch}.apk"
 
-"$here/build-apk.sh" \
+bash "$here/build-apk.sh" \
 	--root "$luci_root" --package luci-app-honk --version "$apk_version" --arch noarch \
 	--depends "luci-base honk" --origin luci-app-honk --description "$luci_desc" \
 	--post-install "$here/luci-app-honk/scripts/postinst" \
