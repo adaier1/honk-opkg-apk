@@ -9,11 +9,16 @@
 # apk mkpkg records file ownership as found on disk, so the payload must be
 # owned by root. The container path hands it a root-owned copy instead.
 #
+# An unsigned package is refused by apk ("UNTRUSTED signature"), including from
+# LuCI's package manager, which offers no override. Pass --sign-key with an RSA
+# private key to sign; the router then accepts the package once the matching
+# public key sits in /etc/apk/keys.
+#
 # Usage:
 #   build-apk.sh --root DIR --package NAME --version VERSION --arch ARCH \
 #                --description TEXT [--depends LIST] [--conf PATH]... \
 #                [--post-install FILE] [--post-upgrade FILE] \
-#                [--pre-deinstall FILE] --output FILE
+#                [--pre-deinstall FILE] [--sign-key FILE] --output FILE
 set -euo pipefail
 
 # Pinned so a release does not depend on whatever Alpine ships today.
@@ -37,6 +42,7 @@ maintainer="honk contributors"
 output=""
 conffiles=()
 scripts=()
+sign_key=""
 
 while (($#)); do
 	case $1 in
@@ -52,8 +58,9 @@ while (($#)); do
 		--post-install) scripts+=("post-install:$2"); shift 2 ;;
 		--post-upgrade) scripts+=("post-upgrade:$2"); shift 2 ;;
 		--pre-deinstall) scripts+=("pre-deinstall:$2"); shift 2 ;;
+		--sign-key) sign_key=$2; shift 2 ;;
 		--output) output=$2; shift 2 ;;
-		-h | --help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		-h | --help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		*) die "unknown option: $1" ;;
 	esac
 done
@@ -64,6 +71,12 @@ done
 [ -d "$root" ] || die "not a directory: $root"
 case $version in *-r[0-9]*) ;; *) die "version '$version' is not apk-style; use X.Y.Z-rN" ;; esac
 [ -n "$origin" ] || origin=$package
+if [ -n "$sign_key" ]; then
+	[ -r "$sign_key" ] || die "cannot read signing key: $sign_key"
+	# apk finds the matching public key by trying everything in /etc/apk/keys, so
+	# the file name here carries no meaning.
+	sign_key=$(cd "$(dirname "$sign_key")" && pwd -P)/$(basename "$sign_key")
+fi
 
 native_apk_ok() {
 	local v
@@ -134,6 +147,14 @@ for f in "$stage"/scripts/*; do
 	native_args+=(--script "$type:$f")
 	container_args+=(--script "$type:/stage/scripts/$type")
 done
+mounts=(-v "$stage:/stage:ro" -v "$outdir:/out")
+if [ -n "$sign_key" ]; then
+	native_args+=(--sign-key "$sign_key")
+	# The key is mounted by its own directory so the container only ever sees
+	# this one file.
+	container_args+=(--sign-key "/keys/$(basename "$sign_key")")
+	mounts+=(-v "$(dirname "$sign_key"):/keys:ro")
+fi
 
 mkdir -p "$(dirname "$output")"
 outdir=$(cd "$(dirname "$output")" && pwd -P)
@@ -153,8 +174,7 @@ else
 	docker run --rm --user 0:0 \
 		-e "SOURCE_DATE_EPOCH=$epoch" \
 		-e "OUT_NAME=$outname" \
-		-v "$stage:/stage:ro" \
-		-v "$outdir:/out" \
+		"${mounts[@]}" \
 		"$APK_IMAGE" \
 		sh -eu -c 'cp -a /stage/root /tmp/root
 			chown -R 0:0 /tmp/root

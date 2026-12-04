@@ -7,8 +7,13 @@
 # opkg and apk spell versions differently (0.1.0~beta.4-1 versus
 # 0.1.0_beta4-r1); one release tag maps to both.
 #
+# apk refuses unsigned packages, so --sign-key is what makes the .apk installable
+# from LuCI; the matching public key is written next to the packages as
+# honk-apk-public.pem. OpenWrt's opkg does not verify individual .ipk files.
+#
 # Usage:
 #   build-packages.sh --binary PATH --tag TAG --outdir DIR [--pkgrel N] [--arch ARCH]
+#                     [--sign-key FILE]
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd -P)
@@ -24,6 +29,7 @@ tag=""
 outdir=""
 pkgrel="1"
 arch="x86_64"
+sign_key=""
 
 while (($#)); do
 	case $1 in
@@ -32,7 +38,8 @@ while (($#)); do
 		--outdir) outdir=$2; shift 2 ;;
 		--pkgrel) pkgrel=$2; shift 2 ;;
 		--arch) arch=$2; shift 2 ;;
-		-h | --help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		--sign-key) sign_key=$2; shift 2 ;;
+		-h | --help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		*) die "unknown option: $1" ;;
 	esac
 done
@@ -42,6 +49,9 @@ for req in binary tag outdir; do
 done
 [ -f "$binary" ] || die "not a file: $binary"
 case $pkgrel in '' | *[!0-9]*) die "--pkgrel must be a number" ;; esac
+if [ -n "$sign_key" ] && [ ! -r "$sign_key" ]; then
+	die "cannot read signing key: $sign_key"
+fi
 
 version=${tag#v}
 case $version in
@@ -106,6 +116,9 @@ bash "$here/build-ipk.sh" \
 	--postinst "$here/luci-app-honk/scripts/postinst" \
 	--output "$outdir/luci-app-honk_${ipk_version}_all.ipk"
 
+sign_args=()
+[ -n "$sign_key" ] && sign_args=(--sign-key "$sign_key")
+
 bash "$here/build-apk.sh" \
 	--root "$honk_root" --package honk --version "$apk_version" --arch "$arch" \
 	--depends libc --origin honk --description "$honk_desc" \
@@ -113,6 +126,7 @@ bash "$here/build-apk.sh" \
 	--post-install "$here/honk/scripts/postinst" \
 	--post-upgrade "$here/honk/scripts/postinst" \
 	--pre-deinstall "$here/honk/scripts/prerm" \
+	"${sign_args[@]}" \
 	--output "$outdir/honk_${apk_version}_${arch}.apk"
 
 bash "$here/build-apk.sh" \
@@ -120,10 +134,26 @@ bash "$here/build-apk.sh" \
 	--depends "luci-base honk" --origin luci-app-honk --description "$luci_desc" \
 	--post-install "$here/luci-app-honk/scripts/postinst" \
 	--post-upgrade "$here/luci-app-honk/scripts/postinst" \
+	"${sign_args[@]}" \
 	--output "$outdir/luci-app-honk_${apk_version}_noarch.apk"
+
+if [ -n "$sign_key" ]; then
+	# apk tries every key in /etc/apk/keys, so the name here is only a
+	# suggestion for the operator.
+	openssl rsa -in "$sign_key" -pubout -out "$outdir/honk-apk-public.pem" 2>/dev/null ||
+		die "cannot derive the public key from $sign_key"
+	chmod 0644 "$outdir/honk-apk-public.pem"
+fi
 
 (cd "$outdir" && sha256sum -- *.ipk *.apk >SHA256SUMS)
 
 echo "opkg version: $ipk_version"
 echo "apk version:  $apk_version"
+if [ -n "$sign_key" ]; then
+	echo "signed with:  $sign_key"
+	echo "public key:   $outdir/honk-apk-public.pem"
+	echo "              install it once: cp honk-apk-public.pem /etc/apk/keys/"
+else
+	echo "packages are unsigned: APK NEEDS --allow-untrusted, AND LUCI CANNOT INSTALL IT"
+fi
 ls -l "$outdir"

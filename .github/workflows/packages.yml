@@ -220,20 +220,41 @@ jobs:
         with:
           name: honk-core-musl
           path: bin
+      # apk refuses unsigned packages and LuCI's package manager has no
+      # override, so a signature is what makes the .apk installable from the web
+      # interface. The key lives in a repository secret; without it the lane
+      # still builds, but says so.
+      - name: Prepare the apk signing key
+        env:
+          APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$APK_SIGNING_KEY" ]; then
+            echo "::warning::APK_SIGNING_KEY is not set; the .apk is unsigned and LuCI cannot install it."
+            exit 0
+          fi
+          umask 077
+          printf '%s\n' "$APK_SIGNING_KEY" > "$RUNNER_TEMP/honk-apk.pem"
+          echo "SIGN_KEY=$RUNNER_TEMP/honk-apk.pem" >> "$GITHUB_ENV"
       - name: Build packages
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           set -euo pipefail
+          sign=()
+          [ -z "${SIGN_KEY:-}" ] || sign=(--sign-key "$SIGN_KEY")
           bash openwrt/build-packages.sh \
             --binary bin/honk-core \
             --tag "$TAG" \
             --pkgrel "${{ inputs.pkgrel }}" \
-            --outdir dist
+            --outdir dist \
+            "${sign[@]}"
       - name: Check package structure
         run: bash openwrt/verify-packages.sh dist
       # Installing is the only check that proves opkg's libarchive reader and
-      # apk's solver both accept the files and the arch label.
+      # apk's solver both accept the files and the arch label. When the package
+      # is signed this runs without --allow-untrusted, which is exactly what
+      # LuCI has to do.
       - name: Install into OpenWrt 25.12 (apk)
         if: inputs.rootfs_test == true
         run: |
@@ -242,10 +263,18 @@ jobs:
             openwrt/rootfs:x86-64-openwrt-25.12 -c '
               set -e
               mkdir -p /var/lock /var/run
+              if [ -f /pkg/honk-apk-public.pem ]; then
+                cp /pkg/honk-apk-public.pem /etc/apk/keys/honk-apk.pem
+                untrusted=""
+                echo "installing signed packages with the public key in place"
+              else
+                untrusted=--allow-untrusted
+                echo "no public key shipped; falling back to --allow-untrusted"
+              fi
               # /dev/null as the repository file keeps the check offline.
-              apk add --repositories-file /dev/null --allow-untrusted /pkg/honk_*.apk
+              apk add --repositories-file /dev/null $untrusted /pkg/honk_*.apk
               # luci-base is not part of the base rootfs, so only the payload matters here.
-              apk add --repositories-file /dev/null --allow-untrusted --force-broken-world \
+              apk add --repositories-file /dev/null $untrusted --force-broken-world \
                 /pkg/luci-app-honk_*.apk
               test -x /usr/bin/honk-core
               test -x /etc/init.d/honk
@@ -274,6 +303,27 @@ jobs:
               /usr/bin/honk-core --version
               opkg remove luci-app-honk honk
             '
+      - name: Summarise how to install
+        run: |
+          set -euo pipefail
+          {
+            echo "### OpenWrt packages"
+            echo
+            ls -l dist/*.ipk dist/*.apk | awk '{print "- `" $9 "` " $5 " bytes"}'
+            echo
+            if [ -f dist/honk-apk-public.pem ]; then
+              echo "Signed: the \`.apk\` files install as-is once the public key is on the router:"
+              echo
+              echo '```sh'
+              echo 'cp honk-apk-public.pem /etc/apk/keys/honk-apk.pem'
+              echo 'apk add /tmp/honk_*.apk /tmp/luci-app-honk_*.apk   # or upload in LuCI'
+              echo '```'
+              echo
+              echo "The key file name does not matter; apk tries every key in /etc/apk/keys."
+            else
+              echo "Unsigned: the \`.apk\` needs \`--allow-untrusted\`, and LuCI cannot install it."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -281,6 +331,7 @@ jobs:
           path: |
             dist/*.ipk
             dist/*.apk
+            dist/honk-apk-public.pem
             dist/SHA256SUMS
           if-no-files-found: error
 

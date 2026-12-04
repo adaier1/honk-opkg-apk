@@ -1,0 +1,13 @@
+# Everything that is read on a Linux host or shipped to a router keeps LF, on
+# every platform. A CRLF shebang or a stray \r breaks init scripts, postinst and
+# the dae parser, and a Windows checkout with core.autocrlf=true would otherwise
+# turn them into exactly that.
+#
+# `* text=auto eol=lf` also stops core.autocrlf from converting the rest of the
+# tree back on checkout; git still detects binaries by content.
+*           text=auto eol=lf
+*.sh        text eol=lf
+*.dae       text eol=lf
+openwrt/**  text eol=lf
+ci/**       text eol=lf
+.github/**  text eol=lf
