@@ -272,10 +272,10 @@ jobs:
                 echo "no public key shipped; falling back to --allow-untrusted"
               fi
               # /dev/null as the repository file keeps the check offline.
-              apk add --repositories-file /dev/null $untrusted /pkg/honk_*.apk
+              apk add --repositories-file /dev/null $untrusted /pkg/honk-*.apk
               # luci-base is not part of the base rootfs, so only the payload matters here.
               apk add --repositories-file /dev/null $untrusted --force-broken-world \
-                /pkg/luci-app-honk_*.apk
+                /pkg/luci-app-honk-*.apk
               test -x /usr/bin/honk-core
               test -x /etc/init.d/honk
               test -x /usr/libexec/honk-ctl
@@ -299,9 +299,9 @@ jobs:
             openwrt/rootfs:x86-64-openwrt-24.10 -c '
               set -e
               mkdir -p /var/lock /var/run
-              opkg install /pkg/honk_*.ipk
+              opkg install /pkg/honk-*.ipk
               # luci-base is not part of the base rootfs, so only the payload matters here.
-              opkg install --force-depends /pkg/luci-app-honk_*.ipk
+              opkg install --force-depends /pkg/luci-app-honk-*.ipk
               test -x /usr/bin/honk-core
               test -f /etc/honk/config.dae
               test -f /www/luci-static/resources/view/honk/overview.js
@@ -411,7 +411,7 @@ jobs:
           set -euo pipefail
           docker run --rm -v "$PWD/dist:/pkg:ro" ubuntu:24.04 bash -c '
             set -e
-            dpkg -i /pkg/honk-core-*.deb
+            dpkg -i /pkg/honk-*.deb
             dpkg -s honk-core | grep -q "Status: install ok installed"
             test -x /usr/bin/honk-core
             test -f /usr/lib/systemd/system/honk-core.service
@@ -453,8 +453,8 @@ jobs:
           path: bin
       - name: Build and export the image
         env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: bash ci/build-image.sh bin/honk-core "$VERSION" dist
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: bash ci/build-image.sh bin/honk-core "$TAG" dist
       - name: Log in to GitHub Container Registry
         if: inputs.publish_image && github.event_name != 'pull_request'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0

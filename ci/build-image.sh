@@ -2,7 +2,10 @@
 # Build a honk-core container image from a locally compiled static binary and
 # export it as a compressed tarball.
 #
-# Usage: ci/build-image.sh <binary> <version> <outdir>
+# Usage: ci/build-image.sh <binary> <tag> <outdir>
+#
+# The tag is a release tag such as v0.1.0-beta.4: it names the archive and, with
+# the leading v removed, the image tag.
 #
 # Environment:
 #   HONK_PINS   defaults to .github/ci/pins.env; the geodata pins come from it
@@ -17,13 +20,14 @@ die() {
 	exit 1
 }
 
-(( $# == 3 )) || die "usage: build-image.sh <binary> <version> <outdir>"
+(( $# == 3 )) || die "usage: build-image.sh <binary> <tag> <outdir>"
 binary=$1
-version=$2
+tag=$2
 outdir=$3
 
 [ -f "$binary" ] || die "not a file: $binary"
-[ -n "$version" ] || die "empty version"
+[ -n "$tag" ] || die "empty tag"
+version=${tag#v}
 
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 # shellcheck disable=SC1091
@@ -63,6 +67,6 @@ docker run --rm "$image" --version
 
 mkdir -p "$outdir"
 outdir=$(cd "$outdir" && pwd -P)
-out="$outdir/honk-core-$version-image.tar.gz"
+out="$outdir/honk-$tag-docker-amd64.tar.gz"
 docker save "$image" | gzip -1 >"$out"
 echo "built $image -> $out"

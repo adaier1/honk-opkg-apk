@@ -46,7 +46,7 @@ expect_ipk() {
 	done
 
 	case $name in
-		honk_*)
+		honk-*)
 			for path in usr/bin/honk-core etc/init.d/honk etc/honk/config.dae usr/libexec/honk-ctl; do
 				[ -f "$d/data/$path" ] || fail "$name: missing /$path"
 			done
@@ -55,7 +55,7 @@ expect_ipk() {
 				fail "$name: /etc/honk/config.dae is not a conffile"
 			[ -x "$d/control/postinst" ] || fail "$name: no postinst"
 			;;
-		luci-app-honk_*)
+		luci-app-honk-*)
 			for path in www/luci-static/resources/view/honk/overview.js \
 				usr/share/rpcd/acl.d/luci-app-honk.json \
 				usr/share/luci/menu.d/luci-app-honk.json; do

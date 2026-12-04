@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Build the OpenWrt package set for honk from one static musl honk-core binary:
 #
-#   honk_<ver>_x86_64.ipk / .apk          the engine, procd service, config
-#   luci-app-honk_<ver>_all.ipk / .apk    status page and configuration editor
+#   honk-<tag>-openwrt-{opkg,apk}-<arch>.<ext>        engine, procd service, config
+#   luci-app-honk-<tag>-openwrt-{opkg,apk}-<arch>.<ext>  status page, config editor
+#
+# <tag> is the release tag verbatim (v0.1.0-beta.4); the package metadata still
+# uses each manager's own spelling (0.1.0~beta.4-1, 0.1.0_beta4-r1).
 #
 # opkg and apk spell versions differently (0.1.0~beta.4-1 versus
 # 0.1.0_beta4-r1); one release tag maps to both.
@@ -108,13 +111,13 @@ bash "$here/build-ipk.sh" \
 	--depends libc --section net --description "$honk_desc" \
 	--conf /etc/config/honk --conf /etc/honk/config.dae \
 	--postinst "$here/honk/scripts/postinst" --prerm "$here/honk/scripts/prerm" \
-	--output "$outdir/honk_${ipk_version}_${arch}.ipk"
+	--output "$outdir/honk-${tag}-openwrt-opkg-${arch}.ipk"
 
 bash "$here/build-ipk.sh" \
 	--root "$luci_root" --package luci-app-honk --version "$ipk_version" --arch all \
 	--depends luci-base,honk --section luci --description "$luci_desc" \
 	--postinst "$here/luci-app-honk/scripts/postinst" \
-	--output "$outdir/luci-app-honk_${ipk_version}_all.ipk"
+	--output "$outdir/luci-app-honk-${tag}-openwrt-opkg-all.ipk"
 
 sign_args=()
 [ -n "$sign_key" ] && sign_args=(--sign-key "$sign_key")
@@ -127,7 +130,7 @@ bash "$here/build-apk.sh" \
 	--post-upgrade "$here/honk/scripts/postinst" \
 	--pre-deinstall "$here/honk/scripts/prerm" \
 	"${sign_args[@]}" \
-	--output "$outdir/honk_${apk_version}_${arch}.apk"
+	--output "$outdir/honk-${tag}-openwrt-apk-${arch}.apk"
 
 bash "$here/build-apk.sh" \
 	--root "$luci_root" --package luci-app-honk --version "$apk_version" --arch noarch \
@@ -135,7 +138,7 @@ bash "$here/build-apk.sh" \
 	--post-install "$here/luci-app-honk/scripts/postinst" \
 	--post-upgrade "$here/luci-app-honk/scripts/postinst" \
 	"${sign_args[@]}" \
-	--output "$outdir/luci-app-honk_${apk_version}_noarch.apk"
+	--output "$outdir/luci-app-honk-${tag}-openwrt-apk-noarch.apk"
 
 if [ -n "$sign_key" ]; then
 	# apk tries every key in /etc/apk/keys, so the name here is only a

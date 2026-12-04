@@ -59,6 +59,13 @@ for arch in ${NFPM_ARCHES:-x86_64 aarch64}; do
   changes:
     - note: See https://github.com/daeuniverse/honk/releases/tag/${tag}
 YAML
-    (cd "$work/$name" && nfpm package --config "$config" --packager "$packager" --target "$dist/honk-core-$tag-$arch.$target")
+    # Name: <package>-<tag>-<platform>-<arch>.<ext>. The platform label says
+    # where the file installs, the arch label is the packager's own spelling.
+    case $target in
+      deb) platform=ubuntu ;;
+      rpm) platform=rpm ;;
+      *) platform=archlinux ;;
+    esac
+    (cd "$work/$name" && nfpm package --config "$config" --packager "$packager" --target "$dist/honk-$tag-$platform-$PKG_ARCH.$target")
   done
 done
