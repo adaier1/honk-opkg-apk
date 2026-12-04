@@ -13,6 +13,10 @@
 #   opkg install ./honk_*.ipk
 #   apk add ./honk-*.apk
 #
+# The root honk-apk-public.pem is the stable download URL used by the README.
+# It is derived from APK_SIGNING_KEY: rotate that secret and update the root
+# pem together, or installs from the fixed URL stop verifying.
+#
 # honk needs Linux 6.12+ and raw BTF, so the .ipk only fits a 24.10 tree that
 # carries a newer kernel; 25.12 is the supported OpenWrt target.
 name: Packages

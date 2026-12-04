@@ -29,7 +29,7 @@ apk 包已签名。每台路由器导入一次公钥，之后这些包无需任�
 
 ```sh
 wget -O /etc/apk/keys/honk-apk.pem \
-  https://github.com/adaier1/honk-opkg-apk/releases/download/<tag>/honk-apk-public.pem
+  https://raw.githubusercontent.com/adaier1/honk-opkg-apk/main/honk-apk-public.pem
 
 apk add ./honk-<tag>-openwrt-apk-x86_64.apk ./luci-app-honk-<tag>-openwrt-apk-noarch.apk
 ```
