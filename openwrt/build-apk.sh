@@ -147,6 +147,11 @@ for f in "$stage"/scripts/*; do
 	native_args+=(--script "$type:$f")
 	container_args+=(--script "$type:/stage/scripts/$type")
 done
+
+mkdir -p "$(dirname "$output")"
+outdir=$(cd "$(dirname "$output")" && pwd -P)
+rm -f "$outdir/$outname"
+
 mounts=(-v "$stage:/stage:ro" -v "$outdir:/out")
 if [ -n "$sign_key" ]; then
 	native_args+=(--sign-key "$sign_key")
@@ -155,10 +160,6 @@ if [ -n "$sign_key" ]; then
 	container_args+=(--sign-key "/keys/$(basename "$sign_key")")
 	mounts+=(-v "$(dirname "$sign_key"):/keys:ro")
 fi
-
-mkdir -p "$(dirname "$output")"
-outdir=$(cd "$(dirname "$output")" && pwd -P)
-rm -f "$outdir/$outname"
 
 if native_apk_ok; then
 	chown -R 0:0 "$stage/root"
