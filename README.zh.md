@@ -6,7 +6,7 @@
 
 [Releases](https://github.com/adaier1/honk-opkg-apk/releases) / [上游文档](https://daeuniverse.org/honk/)
 
-[English](README.md) / 简体中文
+简体中文
 
 </div>
 

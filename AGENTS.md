@@ -33,7 +33,7 @@ Maintaining this guide: a rule that binds every change goes in this file; a subs
 - `honk-config` provides shared types/parsers for original dae `{ section { ... } }`, the primary and only documented config syntax.
 - Status: **experimental alpha**. Expect breaking changes.
 - License: **GPL-3.0-only**. Repository: <https://github.com/daeuniverse/honk>
-- Docs: `README.md` / `README.zh.md` (bilingual overview, feature checklist, TODO list); matching `doc/en/` / `doc/zh/` / `doc/zh-TW/` trees under `doc/`, indexed by `doc/README.md`. Each has `configuration.md`, `design/` (overview/datapath/routing/nfqueue/control-plane/dns/outbound/groups), `reference/` (global/nodes/groups/routing/dns/subscription/assets/experimental/api/cli), and `operations/` runbooks; per-release configuration changes that affect an existing configuration live in `doc/migration/{en,zh}/<tag>.md` (one file per release tag). Lab benchmark tooling, evidence, and bilingual docs live only on `bench`.
+- Docs: `README.zh.md` (OpenWrt opkg/apk and Docker Compose installation instructions; this fork keeps no English README); matching `doc/en/` / `doc/zh/` / `doc/zh-TW/` trees under `doc/`, indexed by `doc/README.md`. Each has `configuration.md`, `design/` (overview/datapath/routing/nfqueue/control-plane/dns/outbound/groups), `reference/` (global/nodes/groups/routing/dns/subscription/assets/experimental/api/cli), and `operations/` runbooks; per-release configuration changes that affect an existing configuration live in `doc/migration/{en,zh}/<tag>.md` (one file per release tag). Lab benchmark tooling, evidence, and bilingual docs live only on `bench`.
 
 ## Repository layout
 
@@ -41,7 +41,7 @@ Maintaining this guide: a rule that binds every change goes in this file; a subs
 .
 ├── Cargo.toml / Cargo.lock   # Workspace manifest (release + release-musl profiles)
 ├── Justfile                  # Day-to-day dev tasks (build, test, run, debug via clash API, cleanup)
-├── README.md / README.zh.md  # Bilingual project overview
+├── README.zh.md              # Installation instructions (opkg, apk, Docker Compose)
 ├── AGENTS.md                 # This file
 ├── .agents/                  # rules/ (subsystem reference), skills/ (task skills), tools/ (the split scripts); see Task routing
 ├── LICENSE                   # GPL-3.0-only
@@ -191,7 +191,7 @@ Stop and ask before touching an area `CONTRIBUTING.md` §2 reserves, before anyt
 
 ## Code style guidelines
 
-- Rust source files carry no SPDX/copyright headers; licensing and attribution live in the root `README.md`/`LICENSE`.
+- Rust source files carry no SPDX/copyright headers; licensing lives in the root `README.zh.md`/`LICENSE`.
 - Prefer `anyhow::Result` for application/binary code and `thiserror` for library error types.
 - Use `tracing` macros for logging; prefer structured fields (`info!(network = "tcp", outbound = %name, ...)`). Levels follow frequency × actionability: ERROR only when configured function is lost until an operator acts (committed-degraded activation, process exit, permanent subsystem death, invariant breach); WARN once per entered degraded state (fallback, ceiling, node/group unavailable, rejected candidate with the old config intact); INFO for low-rate lifecycle, operator outcomes and recovery; DEBUG for single connection/request/query outcomes and periodic maintenance. Log a failure once, at the layer that owns its stats/Score/recovery; repeat a persisting state at DEBUG, not per tick. A failure that repeats per query with no episode boundary (DNS SERVFAIL, singleflight saturation) uses `logging::warn_throttled!`: WARN at most every 10 s per site. Native `/api/v1/logs`, Clash `/logs` and the console all receive these levels.
 - Use `tokio` async/await and `tokio::select!` for long-lived loops.
