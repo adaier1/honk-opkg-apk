@@ -6,8 +6,6 @@
 
 [Releases](https://github.com/adaier1/honk-opkg-apk/releases) / [上游文档](https://daeuniverse.org/honk/)
 
-简体中文
-
 </div>
 
 两种安装方式：OpenWrt 软件包（24.10 用 opkg，25.12 及以后用 apk）和 Docker Compose。都要求 Linux 6.12+ 且内核带 BTF，更老的内核会直接拒绝启动。

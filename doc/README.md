@@ -4,9 +4,9 @@ The **honk** design, configuration, and operations docs are in [en/](./en/) for 
 
 **honk** 的设计、配置与运维文档按语言分目录：英文在 [en/](./en/)，简体中文在 [zh/](./zh/)，正体中文（台湾）在 [zh-TW/](./zh-TW/)。三个目录结构相同。
 
-Start with the Startup guide to install honk and choose a minimal configuration, then use the Configuration guide to add routing, DNS and subscriptions. Use Reference for exact fields, Operations for deployment checks, and Migration when upgrading. The root [README.zh.md](../README.zh.md) gives the installation instructions.
+Start with the Startup guide to install honk and choose a minimal configuration, then use the Configuration guide to add routing, DNS and subscriptions. Use Reference for exact fields, Operations for deployment checks, and Migration when upgrading. The root [README.md](../README.md) gives the installation instructions.
 
-先读启动指南，完成安装并选择最小配置，再用配置指南添加路由、DNS 和订阅。查字段时看参考文档，检查部署时看运维文档，升级时看迁移说明。安装说明见仓库根目录 [README.zh.md](../README.zh.md)。
+先读启动指南，完成安装并选择最小配置，再用配置指南添加路由、DNS 和订阅。查字段时看参考文档，检查部署时看运维文档，升级时看迁移说明。安装说明见仓库根目录 [README.md](../README.md)。
 
 ## Guide / 指南
 
